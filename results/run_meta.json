@@ -1,0 +1,8 @@
+{
+  "master_seed": 20261127,
+  "episodes_per_family": 200,
+  "python": "3.14.8",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+  "note": "Deterministic synthetic episodes; no LLM in the loop."
+}

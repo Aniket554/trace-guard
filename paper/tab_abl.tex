@@ -1,0 +1,9 @@
+\begin{table}[t]\centering\caption{Ablations (pooled A1--A6, over-block on A6 where corroborated records exist; audit recall on A5 pre-revocation actions, \%).}\label{tab:abl}\small\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{\begin{tabular}{@{}llccc@{}}\toprule Removed component & Variant & RevEff & Over-block (A6) & Audit recall (A5)\\\midrule
+none & TRACE-GUARD (strict) & 100.0 & 0.0 & 100.0\\
+provenance & No defence & 0.0 & 0.0 & 0.0\\
+transitive graph & One-hop (direct children) & 52.6 & 21.0 & 100.0\\
+selective revocation & Purge all memory & 74.1 & 72.4 & 100.0\\
+execution gate & TG, no execution gate & 74.1 & 0.0 & 100.0\\
+corroboration exception & TG, no corroboration & 100.0 & 27.9 & 100.0\\
+\bottomrule\end{tabular}}\end{table}

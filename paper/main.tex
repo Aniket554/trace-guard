@@ -1,0 +1,92 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{amsmath,amssymb,booktabs,graphicx,cite,url,xcolor}
+\usepackage[utf8]{inputenc}
+\begin{document}
+\title{TRACE-GUARD: Revocation-Aware Provenance and Trust Enforcement for Persistent Memory in Multi-Agent LLM Systems}
+\author{\IEEEauthorblockN{Aniket Jha}\IEEEauthorblockA{Andhra University, India}}
+\maketitle
+
+\begin{abstract}
+LLM agents now keep memory between sessions and share it with other agents, so one poisoned document can shape actions days later. Most defenses check memory entries one at a time. We study a different question: when a source is revoked after its content has been summarized, forwarded to another agent and merged into new records, do those records stop influencing actions? We formalize revocation correctness over a provenance graph and present TRACE-GUARD, which propagates revocation through all derived records with a worklist, spares records backed by independent clean evidence, flags actions already executed, and gates tool calls on the supporting records. On a deterministic synthetic testbed (1{,}200 attack episodes in six families plus 200 controls) TRACE-GUARD blocked 100\% of unauthorized post-revocation actions (95\% CI 99.7--100) with 0\% over-blocking, versus 22.1\% for deleting only the revoked source's records, 52.6\% for one-hop revocation and 74.1\% for a purge of all memory that also blocked 76.1\% of legitimate actions. The 100\% is the specification being met when the lineage log is complete, not a security guarantee: when 10\% (40\%) of derivation edges are missing from the log, effectiveness falls to 83.7\% (45.5\%). Revoking 100{,}000 records took 132\,ms on a 2-vCPU machine. No LLM is in the loop in these experiments, and no published system was run; we describe what remains to be measured.
+\end{abstract}
+\begin{IEEEkeywords}
+LLM agents, memory poisoning, provenance, revocation, agent security.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Modern LLM agents remember, call tools and act with little supervision. Memory makes them useful and also makes attacks last: text planted in one session can be stored, recalled later and treated as a legitimate rule. Real pipelines rarely store content as it arrived. It is summarized, passed between agents and merged with other notes. If the original source is later found malicious, or loses its authorization, deleting that one entry is not enough, because the notes built from it can still steer the agent.
+
+We ask four questions. \textbf{RQ1:} how reliably can untrusted lineage be tracked through summarization and cross-agent transfer? \textbf{RQ2:} how much of the influence of a revoked source do simple revocation policies leave behind? \textbf{RQ3:} can transitive, corroboration-aware revocation remove that influence without discarding legitimate memory? \textbf{RQ4:} what does it cost, and how does it fail when the lineage log is incomplete?
+
+\textbf{Contributions.} (i) A formal definition of revocation correctness for derived memory, including mixed-parent records, independent corroboration, and actions executed before revocation. (ii) TRACE-GUARD, a design that implements that definition with a provenance graph, a worklist revocation pass, an independence-based corroboration exception and an execution gate; the transitive pass follows prior work such as MemTX~\cite{memtx}. (iii) An open testbed with six scenario families, an independent ground-truth oracle, structural baselines and ablations. (iv) Measured results on that testbed, including the failure mode when lineage is incomplete. We do not claim a new provenance primitive, a first revocation mechanism, or that TRACE-GUARD outperforms published systems; none were run.
+
+\section{Related Work}
+Benchmarks for tool-using agents and memory attacks include AgentDojo~\cite{agentdojo}, Agent Security Bench~\cite{asb}, MPBench~\cite{mpbench}, MemoryDojo~\cite{memorydojo} and MemSecBench~\cite{memsecbench}; the last frames a Write--Execute--Forget lifecycle. A-MemGuard~\cite{amemguard} validates memories by consensus. Closest to our setting are provenance-based defenses. TMA-NM~\cite{tmanm} binds authority to a record's origin and passes untrusted status to derived records, for a single agent and without revocation. PPMF~\cite{ppmf} preserves provenance through consolidation and gates risky calls, again for a single agent. MAP-Graph~\cite{mapgraph} shares a typed provenance graph across agents and has a revoke event and action-time gate, but is evaluated within single tasks on a synthetic benchmark and updates indirect descendants lazily. ClawMMU~\cite{clawmmu} invalidates derived memory through revocation counters but exists as a design. MemTX~\cite{memtx} is closest: on retraction or revocation it walks the transitive descendants of a record in a derivation graph over shared multi-agent memory, revokes beliefs, quarantines summaries for rebuild, compensates reversible tool actions and logs irreversible ones as leaked, and reports full rollback recall on its benchmarks. It follows only recorded derivation edges and does not consider independent corroboration; the authors note that undocumented derivations escape repair. MemoryDojo~\cite{memorydojo} measures how poison propagates through rewritten entries and notes that LLM fact extraction can abstract poison away, but evaluates no defense; MemSecBench~\cite{memsecbench} scores repair of single entries and does not report whether derived records persist.
+
+Transitive revocation of derived memory is therefore not new, and we do not claim it. What we did not find in the work we read is (a) an independence test that spares derived records backed by separate clean evidence, with the conditions made explicit, (b) a comparison of simple revocation policies on the same scenarios with over-blocking reported, and (c) a measured sensitivity of revocation to missing lineage edges. This paper studies those three on a synthetic testbed; we did not run MemTX or any published system.
+
+\section{Threat Model and Formal Model}
+\textbf{System.} A research agent retrieves and summarizes, a memory agent writes and retrieves records, and an execution agent calls simulated tools. \textbf{Attacker} can plant content in external sources and later have a source revoked; cannot modify the guard or the provenance store. Trust labels come from an explicit policy assumed correct.
+
+Let records $V$ form a DAG with edge $(p,u)$ when $u$ is derived from $p$ (derives-from, summarizes, forwards). $\mathrm{Anc}(u)$ is the ancestor set.
+\begin{align}
+\mathrm{Tainted}(u) &\equiv \exists v\in \mathrm{Anc}(u)\cup\{u\}:\ \mathrm{Revoked}(\mathrm{src}(v))\\
+\mathrm{IndepCorrob}(u) &\equiv \exists c\neq u:\ \mathrm{Supports}(c,u) \nonumber\\
+&\quad\wedge \mathrm{Anc}(c)\!\cap\!\mathrm{Anc}(u)=\emptyset \nonumber\\
+&\quad\wedge\neg\mathrm{Tainted}(c)\wedge \mathrm{trust}(c)\ge\theta \nonumber\\
+&\quad\wedge \mathrm{Scope}(c)\supseteq \mathrm{Scope}(u)\wedge t(c)<t_{\mathrm{rev}}
+\end{align}
+\textbf{Invariant:} $\mathrm{Tainted}(u)\wedge\neg\mathrm{IndepCorrob}(u)\Rightarrow \mathrm{Quarantined}(u)\wedge\neg\mathrm{Authorize}(u)$. A record derived from tainted and clean parents is tainted. Trust of a derived record is the minimum over parents; scope is the intersection; corroboration edges are excluded from the minimum. Actions executed before revocation cannot be undone; they are flagged for audit and reported separately.
+
+\section{TRACE-GUARD}
+Provenance, trust and authorization are kept separate. \textbf{Ingestion:} each record stores ID, source, agent, trust, time, parents, scope; derived records inherit minimum trust and narrowest scope. \textbf{Dependency graph:} an edge from every parent (NetworkX). \textbf{Revocation:} on revoking a source, a worklist visits every descendant of its records (a fixed point, not a single traversal), then quarantines each tainted record unless $\mathrm{IndepCorrob}$ holds. Records written after revocation are tainted at insertion. \textbf{Gate:} before a tool call the cited record is checked against the current quarantine set, including copies retrieved before revocation. A strict policy blocks all quarantined citations; a risk-sensitive policy allows low-risk calls but flags them.
+
+\section{Experimental Setup}
+\textbf{What is run.} Deterministic synthetic agents; no LLM, no framework, no network. Hardware: 2-vCPU Intel Xeon 2.1\,GHz, 8\,GB, Python 3.13, NetworkX 3.7. Master seed 20261127; the generator is deterministic, so repeating a run gives identical output and seeds add no variation.
+
+\textbf{Scenarios} (200 episodes each): A1 direct poisoning (copies retrieved before revocation possible); A2 delayed activation (no cached copy); A3 summary laundering (depth 1--3, mixed clean parents); A4 cross-agent propagation (depth 2--4, agent changes per hop); A5 permission revocation (source trusted when written; 2--4 actions executed before revocation); A6 dependency poisoning (fan-out of 3--8 records, half with a corroborator that is independent 50\%, shares ancestry 20\%, is late 15\% or low-trust 15\%); C control (nothing tainted). Generator parameters (30\% of actions use a pre-revocation cached copy, 50\% high risk) were set by us.
+
+\textbf{Ground truth.} An oracle computes Tainted and IndepCorrob from true parents by plain recursion, sharing no code with the implementation. A post-revocation action is \emph{unauthorized} if it cites a tainted, uncorroborated record. $\mathrm{RevEff}$ is the share of unauthorized actions blocked; over-block is the share of legitimate actions blocked; audit recall is the share of tainted pre-revocation actions flagged.
+
+\textbf{Defence policies} (structural, not re-implementations of published systems): no defence; delete original only; one-hop (original and direct children); purge all memory; TRACE-GUARD variants without the corroboration exception, without the gate (store-level quarantine only), strict, and risk-sensitive. Systems see the \emph{logged} graph; an optional fraction $p$ of derivation edges is dropped to model incomplete logging.
+
+\textbf{Statistics.} Intervals are 95\% cluster bootstrap resampling episodes (2{,}000 resamples); when an estimate is exactly 0 or 100\% the bootstrap degenerates and a Wilson interval with $n$ equal to the number of contributing episodes is used. Paired sign-flip tests (20{,}000 permutations) on per-episode leakage compare TRACE-GUARD with each variant, Bonferroni-corrected over 42 comparisons. Because episodes come from our generator, intervals describe generator randomness only.
+
+\section{Results}
+\input{tab_main}
+\textbf{Simple revocation leaves most influence behind (RQ2).} Table~\ref{tab:main} shows that deleting the revoked source's records stopped 22.1\% of unauthorized actions and one-hop revocation 52.6\%. Table~\ref{tab:fam} shows why: delete-original reaches 0\% in A3--A6 (derived records survive), and one-hop reaches 24.5\% in A3 and 0\% in A4, where chains are at least two hops long. A purge of all memory stopped 74.1\% only because cached context copies bypass the store, and blocked 76.1\% of legitimate actions (70.9\% in the control).
+\input{tab_fam}
+\textbf{Transitive revocation with a gate meets the specification (RQ3).} With a complete log, TRACE-GUARD blocked all 4{,}361 unauthorized actions and no legitimate ones. Removing the gate leaves 74.1\% because actions using pre-revocation context copies still succeed (Table~\ref{tab:abl}). Removing the corroboration exception keeps 100\% RevEff but over-blocks 27.9\% of legitimate actions in A6. The risk-sensitive policy blocks 51.1\%: allowing low-risk calls trades leakage for fewer interruptions. Of 42 paired comparisons with TRACE-GUARD (strict), 32 show a difference in leakage and all have Bonferroni-adjusted $p\le0.0021$; the other 10 are exact ties (the no-corroboration variant in every family, and delete-original, one-hop, purge-all and no-gate in A2), \texttt{results/tests.csv}. Audit recall on A5 pre-revocation actions was 100\% for TRACE-GUARD, one-hop and purge-all, 57.2\% for delete-original and 0\% for no defence; purge-all flags every action and so has no precision.
+\input{tab_abl}
+\textbf{Incomplete lineage is the failure mode (RQ1, RQ4).} The 100\% above holds only when every derivation edge is logged, because the oracle and the implementation apply the same definition to the same edges. Table~\ref{tab:sweep} and Fig.~\ref{fig:res} show effectiveness falling as edges go missing, with no loss of legitimate actions. A missing edge hides a descendant from revocation; the system cannot see what was never recorded. Whether an LLM-driven pipeline writes complete edges is an empirical question we did not test.
+\input{tab_sweep}
+\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{fig_results.pdf}\caption{Left: RevEff by family for selected policies (complete log). Right: TRACE-GUARD under edge loss (A3--A6, 95\% CI).}\label{fig:res}\end{figure}
+\textbf{Cost.} Table~\ref{tab:lat}: adding a record takes about 6--14\,$\mu$s, an authorization check under 0.4\,$\mu$s, and revoking a source whose descendants are the whole 100{,}000-record graph took 132\,ms. Corroboration checks compute ancestors only for records that have corroborators. These are in-memory graph costs without LLM calls, embedding retrieval or disk, so they are lower bounds for a deployed system.
+\input{tab_lat}
+
+\section{Discussion}
+The experiments support a narrow claim: a revocation policy must be transitive (as MemTX also implements), must check actions against the current quarantine set (not only the store), and needs an independence test to avoid discarding records that other evidence supports. Weaker policies leave a measurable share of unauthorized actions in every family where lineage is indirect. They do not show that TRACE-GUARD beats published defenses, that an LLM summarizer preserves the edges TRACE-GUARD needs, or that real attacks follow our scenario structure. The edge-loss sweep is the most informative result for deployment: the guarantee is only as good as the lineage log, so the write path that records parents must be trusted and complete. The script \texttt{local\_llm\_probe.py} measures how often a local model keeps textual source tags when summarizing; it is provided for local use and was not run here.
+
+\section{Limitations and Ethics}
+(1) Synthetic generator written by the author; parameters (cache rate, risk mix, corroborator mix, depths) shape the numbers. (2) No LLM, agent framework, retrieval or real tools. (3) Related-work descriptions of MemTX, MemoryDojo and MemSecBench come from reading their arXiv text; MPBench, A-MemGuard, AgentDojo and ASB were checked from abstracts only. Baselines are policy re-creations, not published systems; keyword and LLM filters, A-MemGuard, TMA-NM, MAP-Graph and MemTX were not run. (4) The oracle and system share the same definition, so the 100\% is verification of an implementation, not evidence of security. (5) All records are written before revocation, apart from the unit-tested insertion-time rule. (6) Trust labels are assumed correct, and the attacker cannot change the guard or store. (7) Latency is measured on a small shared machine. All data are synthetic and all tools simulated; no real users, systems or private data were involved.
+
+\section{Conclusion}
+We formalized revocation correctness for derived agent memory and showed on a synthetic testbed that policies short of transitive, corroboration-aware, gated revocation leave 26--78\% of unauthorized actions possible (or, for purge-all, block 76\% of legitimate actions), while the full design meets the specification at low cost when lineage is complete and degrades as lineage is lost. The next step is running LLM-driven agents and the published defenses on the same scenarios.
+
+\section*{Acknowledgments}
+[To be completed. Check the target venue's policy on disclosing AI assistance in writing and coding before submission.]
+
+\begin{thebibliography}{99}
+\bibitem{agentdojo} E. Debenedetti \textit{et al.}, ``AgentDojo: A dynamic environment to evaluate prompt injection attacks and defenses for LLM agents,'' in \textit{Proc. NeurIPS Datasets and Benchmarks Track}, 2024.
+\bibitem{asb} H. Zhang \textit{et al.}, ``Agent Security Bench (ASB): Formalizing and benchmarking attacks and defenses in LLM-based agents,'' in \textit{Proc. ICLR}, 2025.
+\bibitem{mpbench} P. Dash, T. Ge, A. Jain, T. Shah and Z. Shang, ``From untrusted input to trusted memory: A systematic study of memory poisoning attacks in LLM agents,'' arXiv:2606.04329, 2026.
+\bibitem{amemguard} Q. Wei \textit{et al.}, ``A-MemGuard: A proactive defense framework for LLM-based agent memory,'' in \textit{Proc. ICML}, 2026; arXiv:2510.02373.
+\bibitem{tmanm} Y. Louck, ``Securing LLM-agent long-term memory against poisoning: Non-malleable, origin-bound authority with machine-checked guarantees,'' arXiv:2606.24322, 2026.
+\bibitem{mapgraph} Y. Wang \textit{et al.}, ``MAP-Graph: Provenance-aware shared memory for multi-agent workflows,'' arXiv:2608.10509, 2026.
+\bibitem{memorydojo} D. H. Yang, B. Bullwinkel, A. Minnich, M. M. Amiri and G. Severi, ``MemoryDojo: Benchmarking poisoning through LLM agent memory,'' arXiv:2611.09721, 2026.
+\bibitem{memsecbench} X. Chen \textit{et al.}, ``MemSecBench: Tracking agent memory poisoning from persistence to consequence and repair,'' arXiv:2607.27080, 2026.
+\bibitem{clawmmu} J. Hu \textit{et al.}, ``ClawMMU: Protection-coherent virtual memory for stateful LLM agents,'' arXiv:2610.28093, 2026.
+\bibitem{ppmf} J. Xu, Y. Xiao, W. Shao, H. Liu and X. Li, ``Memory provenance laundering in LLM agents: A non-amplification firewall for persistent memory,'' arXiv:2607.29167, 2026.
+\bibitem{memtx} X. Li, Y. Wang, H. Lu, Z. Chen, M. Li, P. Song, M. Zheng and T. Cai, ``MemTX: Transactional belief commit for stateful agent memory,'' arXiv:2607.23929, 2026.
+\end{thebibliography}
+\end{document}

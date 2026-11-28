@@ -1,0 +1,6 @@
+\begin{table}[t]\centering\caption{Cost on the authoring machine (2 vCPU Xeon 2.1\,GHz, Python 3.13, NetworkX). Synthetic random DAG, mean in-degree about 2; one root revoked, so every node becomes a descendant (worst case).}\label{tab:lat}\small
+\resizebox{\columnwidth}{!}{\begin{tabular}{@{}rccc@{}}\toprule Nodes & add ($\mu$s) & revoke (ms) & authorize ($\mu$s)\\\midrule
+1{,}000 & 5.9 & 0.5 & 0.06\\
+10{,}000 & 7.7 & 7.4 & 0.18\\
+100{,}000 & 12.2 & 132.0 & 0.25\\
+\bottomrule\end{tabular}}\end{table}

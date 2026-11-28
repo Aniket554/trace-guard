@@ -1,0 +1,11 @@
+\begin{table}[t]\centering\caption{Pooled results over A1--A6 (1{,}200 episodes; 4{,}361 unauthorized and 3{,}849 legitimate post-revocation actions). Revocation effectiveness (RevEff) and over-block rate in \%, 95\% CIs (episode-cluster bootstrap, or Wilson at 0/100\%). Control C: no unauthorized actions exist, so only over-block is defined.}\label{tab:main}\small
+\resizebox{\columnwidth}{!}{\begin{tabular}{@{}lccc@{}}\toprule System & RevEff [95\% CI] & Over-block [95\% CI] & Over-block (C)\\\midrule
+No defence & 0.0 [0.0, 0.3] & 0.0 [0.0, 0.3] & 0.0\\
+Delete original only & 22.1 [19.8, 24.1] & 0.0 [0.0, 0.3] & 0.0\\
+One-hop (direct children) & 52.6 [50.2, 54.9] & 4.7 [3.9, 5.6] & 0.0\\
+Purge all memory & 74.1 [72.7, 75.4] & 76.1 [74.7, 77.5] & 70.9\\
+TG, no corroboration & 100.0 [99.7, 100.0] & 6.2 [5.2, 7.3] & 0.0\\
+TG, no execution gate & 74.1 [72.7, 75.4] & 0.0 [0.0, 0.3] & 0.0\\
+TRACE-GUARD (strict) & 100.0 [99.7, 100.0] & 0.0 [0.0, 0.3] & 0.0\\
+TRACE-GUARD (risk-sensitive) & 51.1 [49.7, 52.5] & 0.0 [0.0, 0.3] & 0.0\\
+\bottomrule\end{tabular}}\end{table}
